@@ -8,7 +8,7 @@
  *
  * Instructions:
  *
- * 1. Install the snippet: 
+ * 1. Install the snippet:
  *    https://gravitywiz.com/documentation/how-do-i-install-a-snippet/
  *
  * 2. Set the form IDs at the bottom, or leave the list empty to enable all forms.
