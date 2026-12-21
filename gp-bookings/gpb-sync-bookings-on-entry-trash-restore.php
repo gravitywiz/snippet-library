@@ -49,8 +49,8 @@ class GPB_Trash_Sync {
 	private function handle_trash( $entry_id ) {
 		$deleted = gpb_delete_entry_bookings( $entry_id, 'Entry moved to trash' );
 
+		// Keep any existing flag so an orphaned entry that is trashed again can still be recovered on restore.
 		if ( $deleted <= 0 ) {
-			gform_delete_meta( $entry_id, self::FLAG_KEY );
 			return;
 		}
 
@@ -99,6 +99,12 @@ class GPB_Trash_Sync {
 			'direction' => 'ASC',
 		);
 
+		// Gravity Forms only returns 20 entries by default.
+		$paging = array(
+			'offset'    => 0,
+			'page_size' => PHP_INT_MAX,
+		);
+
 		$entries = GFAPI::get_entries( $form_id, array(
 			'status'        => 'active',
 			'field_filters' => array(
@@ -107,12 +113,13 @@ class GPB_Trash_Sync {
 					'value' => '1',
 				),
 			),
-		), $sorting );
+		), $sorting, $paging );
 
 		if ( is_wp_error( $entries ) || empty( $entries ) ) {
 			return;
 		}
 
+		// Try every orphan, oldest first. Availability is checked for each one as it is recreated.
 		foreach ( $entries as $entry ) {
 			$entry_id = (int) rgar( $entry, 'id' );
 
@@ -130,7 +137,6 @@ class GPB_Trash_Sync {
 				gform_delete_meta( $entry_id, self::FLAG_KEY );
 				GFFormsModel::add_note( $entry_id, 0, 'GP Bookings', 'Booking automatically recreated after conflicting booking was freed.', 'gpb_restore_success' );
 				$this->log( sprintf( 'Orphaned booking recreated for entry %d.', $entry_id ) );
-				break;
 			} catch ( \Throwable $e ) {
 				$this->log( sprintf( 'Orphan retry failed for entry %d: %s', $entry_id, $e->getMessage() ) );
 			}
