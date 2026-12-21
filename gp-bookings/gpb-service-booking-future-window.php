@@ -16,28 +16,42 @@
  * 1. Install the snippet.
  *    https://gravitywiz.com/documentation/how-do-i-install-a-snippet/
  *
- * 2. Uncomment the example rules at the bottom of the snippet and replace the example service
- *    IDs and windows with your own. You can find the service ID in the URL when editing it.
+ * 2. Uncomment an example at the bottom of the snippet and update the configuration:
+ *    - List the services that share this cutoff in service_ids. You can find a service's ID
+ *      in the URL when editing it.
+ *    - Set window to a duration like '30 days' or '1 year 6 months', or a fixed date like
+ *      '2027-12-31'.
  *
- * Use a duration like '30 days' or '1 year 6 months', or a fixed date like '2027-12-31'.
+ * 3. Add another instance for each window you need. If a service is in more than one, the
+ *    earliest cutoff applies.
  *
  * Durations use whole years, months, weeks, or days and are measured from today in the site's
- * time zone. The cutoff includes the final day. Empty or invalid rules are ignored.
+ * time zone. The cutoff includes the final day. An empty or invalid window is ignored.
  */
 class GPB_Service_Booking_Future_Window {
 
-	private $windows;
+	private $service_ids;
+	private $window;
 
-	public function __construct( array $windows ) {
-		$this->windows = $windows;
+	public function __construct( array $args ) {
+		$args = wp_parse_args( $args, array(
+			'service_ids' => array(),
+			'window'      => '',
+		) );
+
+		$this->service_ids = array_map( 'intval', (array) $args['service_ids'] );
+		$this->window      = $args['window'];
 
 		add_filter( 'gpb_availability_end', array( $this, 'filter_end' ), 10, 2 );
 	}
 
 	// Keep whichever cutoff comes first.
 	public function filter_end( $end, $service ) {
-		$window = $this->windows[ $service->get_id() ] ?? null;
-		$cutoff = $this->resolve_window( $window );
+		if ( ! in_array( (int) $service->get_id(), $this->service_ids, true ) ) {
+			return $end;
+		}
+
+		$cutoff = $this->resolve_window( $this->window );
 
 		if ( null === $cutoff || ( null !== $end && $end <= $cutoff ) ) {
 			return $end;
@@ -48,7 +62,7 @@ class GPB_Service_Booking_Future_Window {
 
 	// Turn a valid date or duration into a cutoff at the end of the final day.
 	private function resolve_window( $window ) {
-		if ( ! is_string( $window ) || false !== strpos( $window, "\0" ) ) {
+		if ( ! is_string( $window ) ) {
 			return null;
 		}
 
@@ -56,18 +70,20 @@ class GPB_Service_Booking_Future_Window {
 		$date   = \DateTimeImmutable::createFromFormat( '!Y-m-d', $window, wp_timezone() );
 
 		// Compare the formatted date with the input so impossible dates are not rolled forward.
-		if ( $date && $date->format( 'Y-m-d' ) === $window && $date->format( 'Y' ) !== '0000' ) {
+		if ( $date && $date->format( 'Y-m-d' ) === $window ) {
 			return \Carbon\CarbonImmutable::instance( $date )->endOfDay();
 		}
 
-		$interval = $this->parse_duration( $window );
-		if ( null === $interval ) {
+		$units = $this->parse_duration( $window );
+		if ( null === $units ) {
 			return null;
 		}
 
-		$cutoff = \GP_Bookings\Utils\DateTimeUtils::today()->add( $interval )->endOfDay();
-
-		return $cutoff->year <= 9999 ? $cutoff : null;
+		// Don't let months overflow, so "1 month" from January 31 ends on the last day of February.
+		return \GP_Bookings\Utils\DateTimeUtils::today()
+			->addMonthsNoOverflow( $units['years'] * 12 + $units['months'] )
+			->addDays( $units['weeks'] * 7 + $units['days'] )
+			->endOfDay();
 	}
 
 	// Read a number and a unit at a time, as in "1 year 6 months".
@@ -91,21 +107,28 @@ class GPB_Service_Booking_Future_Window {
 				$unit .= 's';
 			}
 
-			if ( ! ctype_digit( $number ) || strlen( $number ) > 4 || ! isset( $units[ $unit ] ) ) {
+			if ( ! ctype_digit( $number ) || ! isset( $units[ $unit ] ) ) {
 				return null;
 			}
 
 			$units[ $unit ] += (int) $number;
 		}
 
-		return \Carbon\CarbonInterval::create( $units['years'], $units['months'], $units['weeks'], $units['days'] );
+		return $units;
 	}
 
 }
 
+# Configuration
+
+// Let customers book services 123 and 456 up to 30 days ahead.
 new GPB_Service_Booking_Future_Window( array(
-	// Service ID => booking window.
-	// 123 => '30 days',
-	// 456 => '6 months',
-	// 789 => '2027-12-31',
+	'service_ids' => array( 123, 456 ), // Enter one or more service IDs
+	'window'      => '30 days',         // A duration like '30 days' or '1 year 6 months', or a date like '2027-12-31'
 ) );
+
+// Stop taking bookings for service 789 after December 31, 2027.
+// new GPB_Service_Booking_Future_Window( array(
+// 	'service_ids' => array( 789 ),
+// 	'window'      => '2027-12-31',
+// ) );
