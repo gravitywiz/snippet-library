@@ -5,6 +5,15 @@
  *
  * This snippet allows you to customize admin calendar event colors for individual bookings
  * based on field value or entry meta key. Map multiple values to your preferred HEX colors.
+ *
+ * Note: Use the choice's value, not its label. For Checkbox fields, use the input ID (e.g. '4.1').
+ *
+ * Instructions:
+ *
+ * 1. Install this snippet by following the steps here:
+ *    https://gravitywiz.com/documentation/how-do-i-install-a-snippet/
+ *
+ * 2. Update the `$form_id`, `$field_id`, and `$colors` settings below to match your form.
  */
 add_filter( 'gpb_admin_calendar_event', function ( $event, $booking ) {
 
