@@ -17,6 +17,12 @@
  *
  *   2. Update the service IDs (or resource IDs) and rules in the
  *      configuration at the end of the snippet.
+ *
+ * Notes:
+ *
+ *   - By default, a rule matches on the booking's start date. Set 'match_mode' to 'any'
+ *     to match when any day of the booking falls on a configured day.
+ *   - 'set_price' sets the price of the whole booking, not a price per day.
  */
 defined( 'ABSPATH' ) || die();
 
@@ -36,7 +42,12 @@ class GPB_Pricing_By_Days_Of_Month {
 	}
 
 	public function add_service_rules( $pricing_rules, $service, $booking_data ) {
-		if ( ! empty( $this->service_ids ) && ! in_array( (int) $service->get_id(), $this->service_ids, true ) ) {
+		// With no service IDs, apply to all services, unless only resource IDs were set.
+		if ( empty( $this->service_ids ) ) {
+			if ( ! empty( $this->resource_ids ) ) {
+				return $pricing_rules;
+			}
+		} elseif ( ! in_array( (int) $service->get_id(), $this->service_ids, true ) ) {
 			return $pricing_rules;
 		}
 
@@ -185,6 +196,8 @@ new GPB_Pricing_By_Days_Of_Month( array(
 			'name'          => 'Last 3 days of the month',
 			'days_of_month' => array( array( -3, -1 ) ),
 			'multiply'      => 1.15,
+			// Match if any day of the booking falls in the range, not just the start date.
+			'match_mode'    => 'any',
 		),
 	),
 ) );
