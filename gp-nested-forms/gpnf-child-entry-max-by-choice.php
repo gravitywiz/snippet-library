@@ -32,7 +32,7 @@ add_filter( 'gpnf_entry_limit_max', function( $maximum, $entry_count, $entry_ids
 	$choice_field_id = 5;
 
 	// Update to your choice values and their maximum number of child entries. Use each choice's
-	// value, which may be different from its label (enable "show values" in the field's settings to see it).
+	// value, which may be different from its label. Enable "show values" in the field's settings to see it.
 	$limits = array(
 		'basic'  => 1,
 		'family' => 4,
