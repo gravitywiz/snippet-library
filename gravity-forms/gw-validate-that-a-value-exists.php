@@ -5,7 +5,7 @@
  * Ensure that a value entered in Form A has been previously submitted on Form B. This is useful if you're generating a reference number of some sort
  * on Form B and would like the user to enter it on Form A.
  *
- * @version   1.10
+ * @version   1.11
  * @author    David Smith <david@gravitywiz.com>
  * @license   GPL-2.0+
  * @link      https://gravitywiz.com/require-existing-value-submission-gravity-forms/
@@ -73,11 +73,15 @@ class GW_Value_Exists_Validation {
 			return;
 		}
 
-		wp_register_script( 'gwvev', '', array( 'jquery' ), null, false );
+		// Register only; do not enqueue. The inline script is printed only if something actually enqueues
+		// the handle, so pages without an applicable form output nothing. Registered in the footer group so
+		// a late enqueue (page builders, AJAX, late shortcode rendering) is still printed.
+		//
+		// Load order is no longer load-bearing: init scripts queue themselves via window.gwvevPending and are
+		// drained as soon as this script defines GWValueExistsValidation, whichever runs first. See
+		// add_init_script().
+		wp_register_script( 'gwvev', '', array( 'jquery' ), null, true );
 		wp_add_inline_script( 'gwvev', $this->get_script() );
-		wp_enqueue_script( 'gwvev' );
-
-		self::$is_script_output = true;
 
 	}
 
@@ -196,6 +200,11 @@ class GW_Value_Exists_Validation {
 	}
 
 	public function load_form_script( $form, $is_ajax_enabled ) {
+
+		// Skip if the registered handle is already enqueued; it will print the script for us.
+		if ( wp_script_is( 'gwvev', 'enqueued' ) ) {
+			return $form;
+		}
 
 		if ( $this->is_applicable_form( $form ) && ! self::$is_script_output ) {
 			self::$is_script_output = true;
@@ -363,6 +372,16 @@ class GW_Value_Exists_Validation {
 
 				}
 
+				// Drain any init args that were queued before this script was parsed. This is what makes the
+				// snippet immune to script order on page builders, AJAX-embedded and late-rendered forms.
+				var pending = window.gwvevPending || [];
+
+				window.gwvevPending = [];
+
+				for ( var i = 0; i < pending.length; i++ ) {
+					new window.GWValueExistsValidation( pending[ i ] );
+				}
+
 			} )( jQuery );
 
 		<?php
@@ -385,7 +404,12 @@ class GW_Value_Exists_Validation {
 			'gfBaseUrl'    => GFCommon::get_base_url(),
 		);
 
-		$script = 'new GWValueExistsValidation( ' . json_encode( $args ) . ' );';
+		// Do not assume GWValueExistsValidation is defined yet. If it is, instantiate immediately; if not,
+		// queue the args and let the main script instantiate when it loads.
+		$script = sprintf(
+			'( function() { var args = %s; if ( window.GWValueExistsValidation ) { new window.GWValueExistsValidation( args ); } else { ( window.gwvevPending = window.gwvevPending || [] ).push( args ); } } )();',
+			json_encode( $args )
+		);
 		$slug   = implode( '_', array( 'gw_value_exists_validation', $this->_args['target_form_id'], $this->_args['target_field_id'] ) );
 
 		GFFormDisplay::add_init_script( $this->_args['target_form_id'], $slug, GFFormDisplay::ON_PAGE_RENDER, $script );
